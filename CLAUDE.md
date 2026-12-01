@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 Inventory microservice: Java 21, Spring Boot 3.5, DDD, event-driven writes, read-only catalog API
-over HTTP (constitution 1.1.0, ADR 0007). The source of truth for
+over HTTP (constitution 1.2.0, ADR 0007, ADR 0008). The source of truth for
 every rule below is `.specify/memory/constitution.md`. If this file and the constitution disagree,
 the constitution wins.
 
@@ -45,8 +45,8 @@ until all four pass. `verify` needs Docker running (Testcontainers).
   `StockRejected`, `StockReleased`.
 - Repositories / persistence (`infrastructure`): JPA entities are separate from domain objects and
   mapped explicitly. JPA entities never reach the domain.
-- HTTP surface (constitution Principle II, ADR 0007) is exactly: Actuator health, `GET /products`
-  (list with `availableQuantity`), `GET /products/{id}`, and the springdoc docs `/v3/api-docs` and
+- HTTP surface (constitution Principle II, ADR 0007, ADR 0008) is exactly: Actuator health, `GET /products`
+  (list with `availableQuantity` and list `price`), `GET /products/{id}`, and the springdoc docs `/v3/api-docs` and
   `/swagger-ui.html` (+ `/v3/api-docs.yaml`, `/v3/api-docs/swagger-config`, viewer resources); Boot's
   internal `/error` is not an API (constitution 1.1.2). **No endpoint creates, changes or
   deletes data**; every state change still arrives as a Kafka event. No GraphQL.
@@ -67,7 +67,7 @@ Kafka → **after the DB save** acknowledge the offset. Never publish inside the
 publish fails, write the outbound dead-letter record in its own transaction; never roll back the
 committed state.
 
-## Where things are (US-01 reserve, US-02 release, US-03 retry, US-04 catalog)
+## Where things are (US-01 reserve, US-02 release, US-03 retry, US-04 catalog, US-05 price)
 
 - Listeners: `messaging/OrderPlacedListener` and `OrderCancelledListener`, each with a parser that
   delegates to `StrictJsonParser` (quantities must be JSON integers, `version` must be 1; failures
@@ -121,13 +121,22 @@ committed state.
   use Spring MVC's built-in validation (a class-level `@Validated` turns violations into `500`s).
   `infrastructure/config/WebCorsConfiguration` (origins from `inventory.http.cors.allowed-origins` =
   `CORS_ALLOWED_ORIGINS`), `OpenApiConfiguration` + `springdoc.*` in `application.yml`.
-- Tables: `stock_items` (+ `name`, never blank, written only by migrations or the local seed),
+- List price (US-05, ADR 0008): `stock_items.price_amount` (unconstrained `numeric`, so `19.999` is
+  refused by a check instead of rounded) + `price_currency` (`varchar(3)`), both null or both set,
+  `> 0`, `<= 99999999.99`, two decimals, `EUR` only (V6 checks). Mapped read-only on
+  `StockItemEntity` (`updatable = false`); **never in the `StockItem` aggregate** and never read by
+  reservations. `ProductCatalogReaderAdapter` → `application/ProductPrice` (same rules, amount at
+  scale 2) inside `ProductView.price` (`Optional`, never null) → `web/dto/PriceResponse` inside
+  `ProductResponse.price` (`Optional`, serialised as an object or `"price": null`, always present).
+  Orders does not check the price a client sends.
+- Tables: `stock_items` (+ `name`, never blank, and optional `price_amount`/`price_currency`, all
+  written only by migrations, the local seed or manual SQL),
   `reservations` (+ `released_at`), `reservation_items`,
   `cancellation_markers`, `outcome_messages` (reserve and release outcomes), `processed_events`
   (+ `outcome_event_id`), `outbound_dead_letters` (`PENDING` / `RESOLVED` + `resolved_at`, enforced
   by a check / `EXHAUSTED`), `consumed_dead_letters`.
 - Local profile (`application-local.yml`, activated by `spring-boot:run`): seeds SKU-001..SKU-005
-  from `db/local/R__seed_local_stock.sql` (upserts names, never quantities). Never put seed data in
+  from `db/local/R__seed_local_stock.sql` (upserts names and EUR prices, never quantities). Never put seed data in
   `db/migration`. Any change to `stock_items` columns must keep that seed valid: `LocalSeedIT` runs
   it after the versioned migrations.
 
@@ -223,6 +232,7 @@ committed state.
   saga participation, 0004 outcome stored with the reservation (publish after commit, republish on
   redelivery), 0005 per-order lock and cancellation markers (placement vs cancellation race),
   0006 outbound retry worker (one row per transaction, SKIP LOCKED, fail fast, SmartLifecycle stop),
-  0007 read-only catalog API (`GET /products`, `GET /products/{id}`; no write endpoints).
+  0007 read-only catalog API (`GET /products`, `GET /products/{id}`; no write endpoints), 0008 product
+  list price in the catalog (single currency EUR, nullable, Orders still trusts the client price).
 - Feature specs, plans and tasks live in `specs/NNN-name/` (Spec Kit).
 - Keep `README.md`, this file and the `Dockerfile` up to date with behaviour changes.

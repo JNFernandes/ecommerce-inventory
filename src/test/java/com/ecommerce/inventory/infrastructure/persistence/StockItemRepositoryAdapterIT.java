@@ -10,6 +10,7 @@ import com.ecommerce.inventory.domain.repository.StockItemRepository;
 import com.ecommerce.inventory.support.AbstractPostgresIT;
 import com.ecommerce.inventory.support.DatabaseCleaner;
 import com.ecommerce.inventory.support.StockFixtures;
+import java.math.BigDecimal;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -70,6 +71,21 @@ class StockItemRepositoryAdapterIT extends AbstractPostgresIT {
         });
 
         assertThat(stock.available("SKU-001")).contains(7);
+    }
+
+    @Test
+    @DisplayName("should keep the list price when saving reserved stock")
+    void shouldKeepPriceWhenSavingStock() {
+        stock.givenPrice("SKU-001", new BigDecimal("24.99"), "EUR");
+
+        transactions.executeWithoutResult(status -> {
+            Map<ProductId, StockItem> locked = repository.lockAllOrderedByProductId(Set.of(SKU_1));
+            locked.get(SKU_1).reserve(new Quantity(3));
+            repository.saveAll(locked.values());
+        });
+
+        assertThat(stock.available("SKU-001")).contains(7);
+        assertThat(stock.price("SKU-001")).contains(Map.entry(new BigDecimal("24.99"), "EUR"));
     }
 
     @Test

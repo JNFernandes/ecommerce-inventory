@@ -105,6 +105,26 @@ class ApplicationHealthIT {
     }
 
     @Test
+    @DisplayName("should document the list price as a nullable object with an amount and an EUR currency")
+    void shouldDocumentNullablePrice() throws Exception {
+        ResponseEntity<String> response = restTemplate.getForEntity("/v3/api-docs", String.class);
+
+        JsonNode schemas = new ObjectMapper()
+                .readTree(response.getBody())
+                .path("components")
+                .path("schemas");
+        JsonNode price = schemas.path("ProductResponse").path("properties").path("price");
+        assertThat(price.has("$ref")).as("no sibling $ref: %s", price).isFalse();
+        assertThat(price.path("oneOf").toString())
+                .as("price is a PriceResponse or null: %s", price)
+                .isEqualTo("[{\"$ref\":\"#/components/schemas/PriceResponse\"},{\"type\":\"null\"}]");
+        assertThat(price.path("description").asText()).contains("null when the product has no price");
+        JsonNode priceSchema = schemas.path("PriceResponse").path("properties");
+        assertThat(priceSchema.path("amount").path("type").asText()).isEqualTo("number");
+        assertThat(priceSchema.path("currency").path("enum").toString()).isEqualTo("[\"EUR\"]");
+    }
+
+    @Test
     @DisplayName("should serve the Swagger UI")
     void shouldServeSwaggerUi() {
         ResponseEntity<String> welcome = restTemplate.getForEntity("/swagger-ui.html", String.class);

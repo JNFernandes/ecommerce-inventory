@@ -3,12 +3,15 @@ package com.ecommerce.inventory.infrastructure.persistence;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import com.ecommerce.inventory.application.ProductPrice;
 import com.ecommerce.inventory.application.ProductView;
 import com.ecommerce.inventory.application.port.ProductCatalogReader;
 import com.ecommerce.inventory.support.AbstractPostgresIT;
 import com.ecommerce.inventory.support.DatabaseCleaner;
 import com.ecommerce.inventory.support.StockFixtures;
+import java.math.BigDecimal;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -85,7 +88,8 @@ class ProductCatalogReaderAdapterIT extends AbstractPostgresIT {
     void shouldFindByExactId() {
         stock.given("SKU-003", "USB-C Hub", 100);
 
-        assertThat(catalog.findById("SKU-003")).contains(new ProductView("SKU-003", "USB-C Hub", 100));
+        assertThat(catalog.findById("SKU-003"))
+                .contains(new ProductView("SKU-003", "USB-C Hub", 100, Optional.empty()));
         assertThat(catalog.findById("sku-003")).isEmpty();
         assertThat(catalog.findById("SKU-999")).isEmpty();
     }
@@ -95,7 +99,44 @@ class ProductCatalogReaderAdapterIT extends AbstractPostgresIT {
     void shouldMapNameAndQuantity() {
         stock.given("SKU-005", "Webcam HD", 0);
 
-        assertThat(catalog.findPage(50, 0)).containsExactly(new ProductView("SKU-005", "Webcam HD", 0));
+        assertThat(catalog.findPage(50, 0))
+                .containsExactly(new ProductView("SKU-005", "Webcam HD", 0, Optional.empty()));
+    }
+
+    @Test
+    @DisplayName("should map the list price of a priced product")
+    void shouldMapPrice() {
+        stock.given("SKU-003", "USB-C Hub", 100);
+        stock.givenPrice("SKU-003", new BigDecimal("19.99"), "EUR");
+
+        ProductView expected = new ProductView(
+                "SKU-003", "USB-C Hub", 100, Optional.of(new ProductPrice(new BigDecimal("19.99"), "EUR")));
+        assertThat(catalog.findById("SKU-003")).contains(expected);
+        assertThat(catalog.findPage(50, 0)).containsExactly(expected);
+    }
+
+    @Test
+    @DisplayName("should read a stored amount with trailing zeros as two decimals")
+    void shouldNormaliseStoredAmount() {
+        stock.given("SKU-004", "27-inch Monitor", 5);
+        stock.givenPrice("SKU-004", new BigDecimal("229.000"), "EUR");
+
+        assertThat(catalog.findById("SKU-004"))
+                .get()
+                .extracting(view -> view.price().orElseThrow().amount())
+                .isEqualTo(new BigDecimal("229.00"));
+    }
+
+    @Test
+    @DisplayName("should map a product without a price as unpriced next to priced ones")
+    void shouldMapUnpricedNextToPriced() {
+        stock.given("SKU-001", "Wireless Mouse", 10);
+        stock.given("SKU-002", "Mechanical Keyboard", 25);
+        stock.givenPrice("SKU-001", new BigDecimal("24.99"), "EUR");
+
+        assertThat(catalog.findPage(50, 0))
+                .extracting(view -> view.price().isPresent())
+                .containsExactly(true, false);
     }
 
     @Test

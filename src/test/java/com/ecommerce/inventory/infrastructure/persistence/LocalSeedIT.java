@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ecommerce.inventory.support.AbstractPostgresIT;
 import com.ecommerce.inventory.support.StockFixtures;
+import java.math.BigDecimal;
 import java.util.Map;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
@@ -17,7 +18,7 @@ import org.springframework.test.context.ActiveProfiles;
 
 /**
  * The local profile seeds the sample products once and never resets them (FR-026, spec Story 6); it
- * names them and keeps existing quantities (US-04 FR-019).
+ * names and prices them and keeps existing quantities (US-04 FR-019, US-05 FR-011).
  */
 @ActiveProfiles("local")
 class LocalSeedIT extends AbstractPostgresIT {
@@ -31,6 +32,13 @@ class LocalSeedIT extends AbstractPostgresIT {
             "SKU-003", "USB-C Hub",
             "SKU-004", "27-inch Monitor",
             "SKU-005", "Webcam HD");
+
+    private static final Map<String, String> PRICES = Map.of(
+            "SKU-001", "24.99",
+            "SKU-002", "89.90",
+            "SKU-003", "19.99",
+            "SKU-004", "229.00",
+            "SKU-005", "49.50");
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -93,6 +101,31 @@ class LocalSeedIT extends AbstractPostgresIT {
 
         assertThat(stock.name("SKU-003")).contains("USB-C Hub");
         assertThat(stock.available("SKU-003")).contains(7);
+    }
+
+    @Test
+    @DisplayName("should give the five sample products their EUR list prices")
+    void shouldPriceSampleProducts() {
+        StockFixtures stock = new StockFixtures(jdbc);
+        jdbc.execute("truncate table stock_items cascade");
+
+        runSeed();
+
+        PRICES.forEach((productId, amount) ->
+                assertThat(stock.price(productId)).contains(Map.entry(new BigDecimal(amount), "EUR")));
+    }
+
+    @Test
+    @DisplayName("should price an existing unpriced sample product without changing its stock")
+    void shouldPriceExistingProductWithoutResettingStock() {
+        StockFixtures stock = new StockFixtures(jdbc);
+        jdbc.execute("truncate table stock_items cascade");
+        stock.given("SKU-004", "SKU-004", 2);
+
+        runSeed();
+
+        assertThat(stock.price("SKU-004")).contains(Map.entry(new BigDecimal("229.00"), "EUR"));
+        assertThat(stock.available("SKU-004")).contains(2);
     }
 
     private void runSeed() {

@@ -26,3 +26,4 @@ requires (Documentation Standards).
 | [0005](0005-per-order-serialisation.md) | Per-order serialisation of placement and cancellation | Accepted |
 | [0006](0006-outbound-retry-worker.md) | Outbound retry worker: one row per transaction with FOR UPDATE SKIP LOCKED | Accepted |
 | [0007](0007-read-only-catalog-api.md) | Read-only catalog API for available stock | Accepted |
+| [0008](0008-product-list-price-in-catalog.md) | Product list price in the read-only catalog | Accepted |
