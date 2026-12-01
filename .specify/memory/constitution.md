@@ -1,6 +1,31 @@
 <!--
 SYNC IMPACT REPORT
 ==================
+Version change:    1.1.2 → 1.2.0
+Bump rationale:    MINOR — materially expanded guidance. Inventory now owns a product's list
+                   price (single currency, EUR) and the read-only catalog returns it. Principle II's
+                   purpose widens from "read available stock" to "read available stock and the list
+                   price"; the permitted paths and methods are unchanged and no rule becomes
+                   incompatible, so this is not MAJOR. Decision: docs/adr/0008-product-list-price-
+                   in-catalog.md (US-05, specs/005-product-price).
+
+Modified principles:
+  - II. Event-Driven Service, Read-Only Catalog API (NON-NEGOTIABLE) — title unchanged; purpose
+    and the two catalog lines name the list price.
+
+Added / removed sections: (none)
+
+Templates reviewed: ✅ plan, spec, tasks templates — no change needed.
+
+Runtime guidance:
+  ✅ docs/adr/0008-product-list-price-in-catalog.md — new ADR; indexed; note in ADR 0007.
+  ✅ CLAUDE.md — HTTP surface line names the price.
+  ✅ README.md — updated by US-05 (examples, sample prices, Orders caveat).
+
+Migration note: none for existing code; US-05 adds the price columns (V6) and response field.
+
+Previous amendment, 1.1.2 (2026-11-17):
+
 Version change:    1.1.1 → 1.1.2
 Bump rationale:    PATCH — clarification, no new capability. Principle II lists the HTTP surface
                    "exactly", but omitted paths the permitted stack always serves: springdoc's
@@ -146,13 +171,14 @@ violation and MUST be rejected in code review.
 ### II. Event-Driven Service, Read-Only Catalog API (NON-NEGOTIABLE)
 
 Every business state change MUST arrive as a Kafka event, and every output MUST leave as a Kafka
-event. HTTP exists only so clients can read available stock
-([ADR 0007](../../docs/adr/0007-read-only-catalog-api.md)).
+event. HTTP exists only so clients can read available stock and each product's list price
+([ADR 0007](../../docs/adr/0007-read-only-catalog-api.md),
+[ADR 0008](../../docs/adr/0008-product-list-price-in-catalog.md)).
 
 - The permitted HTTP surface is exactly:
   - Spring Boot Actuator health (and readiness/liveness) endpoints;
-  - `GET /products` — the catalog list, each entry with its `availableQuantity`;
-  - `GET /products/{id}` — one product with its `availableQuantity`;
+  - `GET /products` — the catalog list, each entry with its `availableQuantity` and list `price`;
+  - `GET /products/{id}` — one product with its `availableQuantity` and list `price`;
   - `GET /v3/api-docs` (with its YAML form `/v3/api-docs.yaml` and the viewer configuration
     `/v3/api-docs/swagger-config`) and `GET /swagger-ui.html` (with the viewer's static resources) —
     the read-only OpenAPI documentation of the endpoints above (Documentation Standards).
@@ -439,4 +465,4 @@ note if existing code must change.
 Reviewers are empowered to block merges for violations without exception. New principles take
 effect immediately upon merge.
 
-**Version**: 1.1.2 | **Ratified**: 2026-11-13 | **Last Amended**: 2026-11-17
+**Version**: 1.2.0 | **Ratified**: 2026-11-13 | **Last Amended**: 2026-12-01

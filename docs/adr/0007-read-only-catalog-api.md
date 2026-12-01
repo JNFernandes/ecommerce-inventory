@@ -50,6 +50,10 @@ read-only at `GET /v3/api-docs` (OpenAPI document) and `GET /swagger-ui.html` (v
 environment, so the frontend developer can browse the contract. These endpoints expose no data and
 are part of the permitted HTTP surface.
 
+**Note (2026-12-01, constitution 1.2.0):** each catalog product also carries its list price
+(`price: { amount, currency }`, or `null`). Same endpoints, still read-only; see
+[ADR 0008](0008-product-list-price-in-catalog.md).
+
 ### Alternatives considered
 
 - **Replicated catalog in another service** (for example Orders or a catalog service keeps a copy of
