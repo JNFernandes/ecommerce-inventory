@@ -6,14 +6,16 @@ the order saga in parallel with Payments ([ADR 0003](docs/adr/0003-inventory-in-
 
 Every **state change is event-driven**: every input that changes data is a Kafka event and every
 output is a Kafka event. Over HTTP the service offers only the actuator health endpoint and a
-**read-only catalog** so that clients can show available stock
-([ADR 0007](docs/adr/0007-read-only-catalog-api.md)); no endpoint creates, changes or deletes data.
+**read-only catalog** so that clients can show available stock and list prices
+([ADR 0007](docs/adr/0007-read-only-catalog-api.md), [ADR 0008](docs/adr/0008-product-list-price-in-catalog.md));
+no endpoint creates, changes or deletes data.
 The rules the code must follow are in the [constitution](.specify/memory/constitution.md).
 
 > Status: **US-01 Reserve stock** ([spec](specs/001-reserve-stock/spec.md)), **US-02 Release
 > stock** ([spec](specs/002-release-stock/spec.md)), **US-03 Outbound retry worker**
-> ([spec](specs/003-outbound-retry/spec.md)) and **US-04 Read-only products API**
-> ([spec](specs/004-products-api/spec.md)) are implemented.
+> ([spec](specs/003-outbound-retry/spec.md)), **US-04 Read-only products API**
+> ([spec](specs/004-products-api/spec.md)) and **US-05 Product price**
+> ([spec](specs/005-product-price/spec.md)) are implemented.
 
 ## Events
 
@@ -35,14 +37,16 @@ by `orderId`. Delivery is at-least-once; consumers deduplicate by `eventId`.
 ## HTTP API
 
 A **public, read-only catalog** ([ADR 0007](docs/adr/0007-read-only-catalog-api.md),
-[contract](specs/004-products-api/contracts/products-api.md)). There is **no authentication**:
-anyone who can reach the port can read product names and available quantities. No endpoint creates,
+[contract](specs/004-products-api/contracts/products-api.md); price:
+[ADR 0008](docs/adr/0008-product-list-price-in-catalog.md),
+[contract](specs/005-product-price/contracts/products-api.md)). There is **no authentication**:
+anyone who can reach the port can read product names, available quantities and prices. No endpoint creates,
 changes or deletes data (write methods answer `405`); adding one needs a new ADR and a constitution
 amendment.
 
 | Method and path | Purpose |
 |---|---|
-| `GET /products?limit=&offset=` | Products in product id order with `availableQuantity`, one page at a time |
+| `GET /products?limit=&offset=` | Products in product id order with `availableQuantity` and `price`, one page at a time |
 | `GET /products/{id}` | One product; `404` if unknown (ids are matched exactly, case-sensitive) |
 | `GET /swagger-ui.html` | Swagger UI: every endpoint, parameter, field and status code |
 | `GET /v3/api-docs` | The OpenAPI 3 document (also `/v3/api-docs.yaml`) |
@@ -53,17 +57,27 @@ amendment.
 > can change right after you read it: the **authoritative check happens when the order is
 > reserved**, so an order for a product shown as available can still be rejected.
 
+> **`price` is a list price, and Orders does not check it.** Each product carries
+> `"price": {"amount": 19.99, "currency": "EUR"}` (two decimals, always `EUR` today), or
+> `"price": null` when it has no price yet; the field is always present. A client shows it and sends
+> it as Orders' `items[].unitPrice`, but Orders records whatever `unitPrice` it receives
+> ([ADR 0008](docs/adr/0008-product-list-price-in-catalog.md)). Never invent a price for a product
+> whose `price` is `null`. Prices are set only through migrations, the local seed or SQL.
+
 ```bash
 curl -s http://localhost:8081/products
-# {"items":[{"id":"SKU-001","name":"Wireless Mouse","availableQuantity":10}, ...],
+# {"items":[{"id":"SKU-001","name":"Wireless Mouse","availableQuantity":10,
+#             "price":{"amount":24.99,"currency":"EUR"}}, ...],
 #  "total":5,"limit":50,"offset":0}
 
 curl -s "http://localhost:8081/products?limit=2&offset=3"
-# {"items":[{"id":"SKU-004","name":"27-inch Monitor","availableQuantity":5},
-#           {"id":"SKU-005","name":"Webcam HD","availableQuantity":0}],"total":5,"limit":2,"offset":3}
+# {"items":[{"id":"SKU-004","name":"27-inch Monitor","availableQuantity":5,
+#            "price":{"amount":229.00,"currency":"EUR"}},
+#           {"id":"SKU-005","name":"Webcam HD","availableQuantity":0,
+#            "price":{"amount":49.50,"currency":"EUR"}}],"total":5,"limit":2,"offset":3}
 
 curl -s http://localhost:8081/products/SKU-003
-# {"id":"SKU-003","name":"USB-C Hub","availableQuantity":100}
+# {"id":"SKU-003","name":"USB-C Hub","availableQuantity":100,"price":{"amount":19.99,"currency":"EUR"}}
 
 curl -s http://localhost:8081/products/SKU-999
 # 404 {"type":"about:blank","title":"Product not found","status":404,
@@ -183,19 +197,21 @@ once the application is ready and keep retrying the connection.
 ### Sample products (local profile only)
 
 `./mvnw spring-boot:run` seeds these products through `db/local/R__seed_local_stock.sql`. Existing
-rows are never reset or duplicated: the seed only (re)sets their names, never their quantities.
+rows are never reset or duplicated: the seed only (re)sets their names and prices, never their
+quantities.
 Tests, the Docker image and production never load them.
 
-| Product id | Name | Available (first seed) |
-|---|---|---|
-| `SKU-001` | Wireless Mouse | 10 |
-| `SKU-002` | Mechanical Keyboard | 25 |
-| `SKU-003` | USB-C Hub | 100 |
-| `SKU-004` | 27-inch Monitor | 5 |
-| `SKU-005` | Webcam HD | 0 |
+| Product id | Name | Price | Available (first seed) |
+|---|---|---|---|
+| `SKU-001` | Wireless Mouse | 24.99 EUR | 10 |
+| `SKU-002` | Mechanical Keyboard | 89.90 EUR | 25 |
+| `SKU-003` | USB-C Hub | 19.99 EUR | 100 |
+| `SKU-004` | 27-inch Monitor | 229.00 EUR | 5 |
+| `SKU-005` | Webcam HD | 49.50 EUR | 0 |
 
 Products that existed before names were introduced (`V5__product_name.sql`) are named after their
-product id until something gives them a real name.
+product id until something gives them a real name. Products that existed before prices were
+introduced (`V6__product_price.sql`) have no price (`"price": null`) until one is set.
 
 ### Try it
 
@@ -268,7 +284,7 @@ and lock timeout (5 s, for stock rows and the per-order lock).
 
 | Table | Holds |
 |---|---|
-| `stock_items` | Name and available quantity per product (quantity never negative, name never blank); the catalog reads it without locks |
+| `stock_items` | Name, available quantity and optional EUR list price per product (quantity never negative, name never blank, price both-or-neither amount and currency, > 0, two decimals); the catalog reads it without locks |
 | `reservations`, `reservation_items` | One reservation per order: status (`RESERVED`, `REJECTED`, `RELEASED`), consolidated items, failing items when rejected, `released_at` |
 | `cancellation_markers` | Orders cancelled before Inventory saw their placement (the later placement reserves nothing) |
 | `outcome_messages` | The exact messages published for each reservation (reserve and release), for republishing |
@@ -340,7 +356,7 @@ src/main/resources/
 ├── application.yml             Configuration (environment variables with local defaults)
 ├── application-local.yml       Local profile: adds the sample products
 ├── db/migration/               Flyway migrations (V1 baseline, V2 reserve, V3 release, V4 retry,
-│                               V5 product names)
+│                               V5 product names, V6 product price)
 └── db/local/                   Local-only seed (R__seed_local_stock.sql)
 src/test/java/                  *Test (unit) and *IT (integration/component) tests
 docs/adr/                       Architecture Decision Records

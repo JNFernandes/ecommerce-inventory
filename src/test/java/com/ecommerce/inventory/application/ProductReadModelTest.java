@@ -3,8 +3,10 @@ package com.ecommerce.inventory.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -12,16 +14,63 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 class ProductReadModelTest {
 
-    private static final ProductView MOUSE = new ProductView("SKU-001", "Wireless Mouse", 10);
+    private static final ProductView MOUSE = new ProductView(
+            "SKU-001", "Wireless Mouse", 10, Optional.of(new ProductPrice(new BigDecimal("24.99"), "EUR")));
 
     @Test
     @DisplayName("should hold the id, name and available quantity of a product")
     void shouldCreateView() {
-        ProductView view = new ProductView("SKU-005", "Webcam HD", 0);
+        ProductView view = new ProductView("SKU-005", "Webcam HD", 0, Optional.empty());
 
         assertThat(view.productId()).isEqualTo("SKU-005");
         assertThat(view.name()).isEqualTo("Webcam HD");
         assertThat(view.availableQuantity()).isZero();
+        assertThat(view.price()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("should hold the list price of a priced product")
+    void shouldCreatePricedView() {
+        assertThat(MOUSE.price()).contains(new ProductPrice(new BigDecimal("24.99"), "EUR"));
+    }
+
+    @Test
+    @DisplayName("should reject a view whose price is null instead of empty")
+    void shouldRejectNullPrice() {
+        assertThatThrownBy(() -> new ProductView("SKU-1", "Mouse", 1, null))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @ParameterizedTest(name = "{0} → {1}")
+    @CsvSource({"19.99, 19.99", "19.990, 19.99", "229, 229.00", "0.01, 0.01", "99999999.99, 99999999.99"})
+    @DisplayName("should accept a positive EUR price and keep it with exactly two decimals")
+    void shouldNormalisePrice(String given, String expected) {
+        ProductPrice price = new ProductPrice(new BigDecimal(given), "EUR");
+
+        assertThat(price.amount()).isEqualTo(new BigDecimal(expected));
+        assertThat(price.amount().scale()).isEqualTo(2);
+        assertThat(price.currency()).isEqualTo("EUR");
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource(
+            nullValues = "NULL",
+            value = {
+                "NULL, EUR",
+                "0, EUR",
+                "0.00, EUR",
+                "-1, EUR",
+                "19.999, EUR",
+                "100000000.00, EUR",
+                "19.99, NULL",
+                "19.99, USD",
+                "19.99, eur"
+            })
+    @DisplayName("should reject a missing, non-positive, too precise or too large amount and any currency but EUR")
+    void shouldRejectInvalidPrice(String amount, String currency) {
+        BigDecimal value = amount == null ? null : new BigDecimal(amount);
+
+        assertThatThrownBy(() -> new ProductPrice(value, currency)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @ParameterizedTest
@@ -30,7 +79,7 @@ class ProductReadModelTest {
             value = {"NULL, Mouse, 1", "' ', Mouse, 1", "SKU-1, NULL, 1", "SKU-1, ' ', 1", "SKU-1, Mouse, -1"})
     @DisplayName("should reject a blank id or name and a negative quantity")
     void shouldRejectInvalidView(String productId, String name, int availableQuantity) {
-        assertThatThrownBy(() -> new ProductView(productId, name, availableQuantity))
+        assertThatThrownBy(() -> new ProductView(productId, name, availableQuantity, Optional.empty()))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 

@@ -1,5 +1,7 @@
 package com.ecommerce.inventory.support;
 
+import java.math.BigDecimal;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -44,6 +46,38 @@ public final class StockFixtures {
                 on conflict (product_id)
                 do update set name = excluded.name, available_quantity = excluded.available_quantity
                 """, productId, name, availableQuantity);
+    }
+
+    /**
+     * Sets or clears the list price of an existing product (US-05). Both arguments null clears it.
+     *
+     * @param productId product id
+     * @param amount price amount, or null
+     * @param currency price currency, or null
+     */
+    public void givenPrice(String productId, BigDecimal amount, String currency) {
+        jdbcTemplate.update(
+                "update stock_items set price_amount = ?, price_currency = ? where product_id = ?",
+                amount,
+                currency,
+                productId);
+    }
+
+    /**
+     * Reads the list price of a product.
+     *
+     * @param productId product id
+     * @return the amount and currency, or empty for an unknown or unpriced product
+     */
+    public Optional<Map.Entry<BigDecimal, String>> price(String productId) {
+        return jdbcTemplate
+                .query(
+                        "select price_amount, price_currency from stock_items"
+                                + " where product_id = ? and price_amount is not null",
+                        (row, index) -> Map.entry(row.getBigDecimal("price_amount"), row.getString("price_currency")),
+                        productId)
+                .stream()
+                .findFirst();
     }
 
     /**

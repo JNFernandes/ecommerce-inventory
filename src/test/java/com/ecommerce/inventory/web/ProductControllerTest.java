@@ -4,6 +4,7 @@ import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -17,10 +18,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.ecommerce.inventory.application.ProductNotFoundException;
 import com.ecommerce.inventory.application.ProductPage;
+import com.ecommerce.inventory.application.ProductPrice;
 import com.ecommerce.inventory.application.ProductQueryService;
 import com.ecommerce.inventory.application.ProductView;
 import com.ecommerce.inventory.infrastructure.config.InventoryProperties;
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -43,8 +47,9 @@ class ProductControllerTest {
 
     static final String ALLOWED_ORIGIN = "http://localhost:5173";
 
-    private static final ProductView MOUSE = new ProductView("SKU-001", "Wireless Mouse", 10);
-    private static final ProductView WEBCAM = new ProductView("SKU-005", "Webcam HD", 0);
+    private static final ProductView MOUSE = new ProductView(
+            "SKU-001", "Wireless Mouse", 10, Optional.of(new ProductPrice(new BigDecimal("89.90"), "EUR")));
+    private static final ProductView WEBCAM = new ProductView("SKU-005", "Webcam HD", 0, Optional.empty());
 
     @Autowired
     private MockMvc mvc;
@@ -60,7 +65,8 @@ class ProductControllerTest {
         mvc.perform(get("/products").param("limit", "2").param("offset", "3"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.items[0].keys()", containsInAnyOrder("id", "name", "availableQuantity")))
+                .andExpect(
+                        jsonPath("$.items[0].keys()", containsInAnyOrder("id", "name", "availableQuantity", "price")))
                 .andExpect(jsonPath("$.items[0].id").value("SKU-001"))
                 .andExpect(jsonPath("$.items[0].name").value("Wireless Mouse"))
                 .andExpect(jsonPath("$.items[0].availableQuantity").value(10))
@@ -111,10 +117,48 @@ class ProductControllerTest {
 
         mvc.perform(get("/products/SKU-001"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.keys()", containsInAnyOrder("id", "name", "availableQuantity")))
+                .andExpect(jsonPath("$.keys()", containsInAnyOrder("id", "name", "availableQuantity", "price")))
                 .andExpect(jsonPath("$.id").value("SKU-001"))
                 .andExpect(jsonPath("$.name").value("Wireless Mouse"))
                 .andExpect(jsonPath("$.availableQuantity").value(10));
+    }
+
+    @Test
+    @DisplayName("should return the list price of one product as an amount and a currency")
+    void shouldReturnPriceOfOneProduct() throws Exception {
+        when(service.get("SKU-001")).thenReturn(MOUSE);
+
+        mvc.perform(get("/products/SKU-001"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.price.keys()", containsInAnyOrder("amount", "currency")))
+                .andExpect(jsonPath("$.price.amount").value(89.90))
+                .andExpect(jsonPath("$.price.currency").value("EUR"))
+                .andExpect(content().string(containsString("\"price\":{\"amount\":89.90,\"currency\":\"EUR\"}")));
+    }
+
+    @Test
+    @DisplayName("should return a null price for a product without one")
+    void shouldReturnNullPriceForUnpricedProduct() throws Exception {
+        when(service.get("SKU-005")).thenReturn(WEBCAM);
+
+        mvc.perform(get("/products/SKU-005"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.keys()", containsInAnyOrder("id", "name", "availableQuantity", "price")))
+                .andExpect(content().string(containsString("\"price\":null")));
+    }
+
+    @Test
+    @DisplayName("should return each listed product with its own price or null")
+    void shouldListPricedAndUnpricedProducts() throws Exception {
+        when(service.list(50, 0)).thenReturn(new ProductPage(List.of(MOUSE, WEBCAM), 2, 50, 0));
+
+        mvc.perform(get("/products"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].price.amount").value(89.90))
+                .andExpect(jsonPath("$.items[0].price.currency").value("EUR"))
+                .andExpect(
+                        jsonPath("$.items[1].keys()", containsInAnyOrder("id", "name", "availableQuantity", "price")))
+                .andExpect(jsonPath("$.items[1].price").value(nullValue()));
     }
 
     @Test

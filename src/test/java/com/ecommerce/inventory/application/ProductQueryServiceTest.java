@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.ecommerce.inventory.application.port.ProductCatalogReader;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,8 +22,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class ProductQueryServiceTest {
 
-    private static final ProductView MOUSE = new ProductView("SKU-001", "Wireless Mouse", 10);
-    private static final ProductView KEYBOARD = new ProductView("SKU-002", "Mechanical Keyboard", 25);
+    private static final ProductView MOUSE = new ProductView(
+            "SKU-001", "Wireless Mouse", 10, Optional.of(new ProductPrice(new BigDecimal("24.99"), "EUR")));
+    private static final ProductView KEYBOARD = new ProductView("SKU-002", "Mechanical Keyboard", 25, Optional.empty());
 
     @Mock
     private ProductCatalogReader catalog;
